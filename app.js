@@ -1,4 +1,4 @@
-import { parse, streak, iso, toDate, daysLeft } from './parser.js';
+import { parse, streak, iso, toDate, daysLeft, plusDays } from './parser.js';
 
 // Clau pública: només permet el que autoritzen les regles de la base de dades.
 const URL_ = 'https://qupmamzedfpcriisqugr.supabase.co';
@@ -12,12 +12,15 @@ if (top !== self) { document.body.textContent = ''; throw new Error('incrustat')
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const app = $('#app'), nav = $('#nav'), dlg = $('#dlg');
-const TABS = { avui: 'Avui', caduca: 'Caduca', deute: 'Em deuen', rutina: 'Rutines' };
+const TABS = { avui: 'Avui', cal: 'Calendari', caduca: 'Caduca', deute: 'Em deuen', rutina: 'Rutines' };
 const KINDS = { avis: 'Recordatori', caduca: 'Caduca', deute: 'Em deuen', rutina: 'Rutina' };
 const DS = ['dg', 'dl', 'dt', 'dc', 'dj', 'dv', 'ds'];
 const PATHS = {
   avui: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-  caduca: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8 3v4M16 3v4"/>',
+  cal: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8 3v4M16 3v4"/>',
+  caduca: '<path d="M7 3h10M7 21h10M8 3c0 5 8 5 8 9s-8 4-8 9M16 3c0 5-8 5-8 9s8 4 8 9"/>',
+  micro: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/>',
+  enrere: '<path d="M15 5l-7 7 7 7"/>', endavant: '<path d="M9 5l7 7-7 7"/>',
   deute: '<circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.5 2.500-6 6-6s6 2.500 6 6M16 5a3.500 3.500 0 0 1 0 6.500M18 14.500c2 .9 3 2.900 3 5.500"/>',
   rutina: '<path d="M4 11a8 8 0 0 1 14-4l2 2M20 4v5h-5M20 13a8 8 0 0 1-14 4l-2-2M4 20v-5h5"/>',
   ajustos: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/>',
@@ -32,6 +35,7 @@ const icon = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${PATHS[n]}</sv
 const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
 const euro = (n) => Number(n).toLocaleString('ca-ES', { style: 'currency', currency: 'EUR' });
+let calMode = 'mes', sel = iso(new Date());
 let user, tab = 'avui', items = [], log = [], morning = '08:00';
 
 let toastTimer;
@@ -74,11 +78,12 @@ function when(i) {
   return n < 730 ? `${Math.round(n / 30.4)} mesos` : `${Math.floor(n / 365)} anys`;
 }
 const longDate = (s) => toDate(s).toLocaleDateString('ca-ES', { weekday: 'long', day: 'numeric', month: 'long', ...(s.slice(0, 4) !== iso(new Date()).slice(0, 4) && { year: 'numeric' }) });
-function row(i) {
+function row(i, day = iso(new Date())) {
+  const future = day > iso(new Date());
   let sub, tag = '', on = false;
   if (i.kind === 'rutina') {
     const d = doneDays(i.id), n = streak(i.days, d);
-    on = d.includes(iso(new Date()));
+    on = d.includes(day);
     sub = (i.days.length === 7 ? 'cada dia' : [1, 2, 3, 4, 5, 6, 0].filter((x) => i.days.includes(x)).map((x) => DS[x]).join(', ')) + ', ' + i.time.slice(0, 5);
     tag = `<span class="tag" aria-label="ratxa de ${n}">${icon('flama')}${n}</span>`;
   } else if (i.kind === 'deute') {
@@ -90,19 +95,109 @@ function row(i) {
     tag = `<span class="tag ${daysLeft(i.due) <= 1 ? 'warn' : ''}">${when(i)}</span>`;
   }
   const name = i.kind === 'deute' ? i.person || 'Algú' : i.title;
-  return `<div class="item"><button class="check ${on ? 'on' : ''}" data-done="${i.id}" aria-label="${on ? 'Desmarcar' : 'Marcar com a fet'}: ${esc(name)}">${on ? icon('fet') : ''}</button>
-    <button class="open" data-edit="${i.id}">${esc(name)}<small>${esc(sub)}</small></button>${tag}</div>`;
+  const check = i.kind === 'rutina' && future ? '<span class="nocheck"></span>' : `<button class="check ${on ? 'on' : ''}" data-done="${i.id}" data-day="${day}" aria-label="${on ? 'Desmarcar' : 'Marcar com a fet'}: ${esc(name)}">${on ? icon('fet') : ''}</button>`;
+  return `<div class="item">${check}<button class="open" data-edit="${i.id}">${esc(name)}<small>${esc(sub)}</small></button>${tag}</div>`;
 }
-const listOf = (l) => `<div class="list">${l.map(row).join('')}</div>`;
+const listOf = (l, day) => `<div class="list">${l.map((i) => row(i, day)).join('')}</div>`;
 const section = (title, l) => (l.length ? `<h2>${title}</h2>${listOf(l)}` : '');
 const empty = (title, text, tries) => `<div class="empty"><strong>${title}</strong><p class="muted">${text}</p><div class="try">${tries.map((x) => `<button data-try="${x}">«${x}»</button>`).join('')}</div></div>`;
+
+/* ---------- Calendari ---------- */
+const DAYNAMES = ['dl', 'dt', 'dc', 'dj', 'dv', 'ds', 'dg'];
+const monday = (d) => plusDays(d, -((d.getDay() + 6) % 7));
+const datedOn = (day) => items.filter((i) => i.kind !== 'rutina' && i.due === day);
+const agenda = (day) => [...datedOn(day), ...items.filter((i) => i.kind === 'rutina' && i.days.includes(toDate(day).getDay()) && iso(new Date(i.created_at)) <= day)]
+  .sort((a, b) => a.time.localeCompare(b.time));
+function calendar() {
+  const d = toDate(sel), today = iso(new Date());
+  const cell = (x) => {
+    const k = iso(x), l = datedOn(k);
+    return `<button class="day ${calMode === 'mes' && x.getMonth() !== d.getMonth() ? 'out' : ''} ${k === today ? 'today' : ''}" data-sel="${k}" aria-pressed="${k === sel}" aria-label="${longDate(k)}, ${l.length} ${l.length === 1 ? 'cosa' : 'coses'}">${x.getDate()}<span class="dots">${l.slice(0, 3).map((i) => `<i class="${i.kind}"></i>`).join('')}</span></button>`;
+  };
+  const cells = (from, n) => `<div class="grid">${DAYNAMES.map((x) => `<span class="dn">${x}</span>`).join('')}${Array.from({ length: n }, (_, i) => cell(plusDays(from, i))).join('')}</div>`;
+  const dayList = (k) => { const l = agenda(k); return l.length ? listOf(l, k) : '<p class="muted none">Res previst.</p>'; };
+  let title, body;
+  if (calMode === 'mes') {
+    const first = new Date(d.getFullYear(), d.getMonth(), 1, 12), start = monday(first);
+    const last = new Date(d.getFullYear(), d.getMonth() + 1, 0, 12);
+    title = d.toLocaleDateString('ca-ES', { month: 'long', year: 'numeric' });
+    body = cells(start, Math.ceil((Math.round((last - start) / 864e5) + 1) / 7) * 7) + `<h2 class="date">${longDate(sel)}</h2>${dayList(sel)}`;
+  } else if (calMode === 'setmana') {
+    const start = monday(d), f = (x) => x.toLocaleDateString('ca-ES', { day: 'numeric', month: 'short' });
+    title = `${f(start)} – ${f(plusDays(start, 6))}`;
+    const full = Array.from({ length: 7 }, (_, i) => iso(plusDays(start, i))).filter((k) => agenda(k).length);
+    body = cells(start, 7) + (full.map((k) => `<h2 class="date" id="d${k}">${longDate(k)}</h2>${listOf(agenda(k), k)}`).join('') || '<p class="muted none">Cap cosa prevista aquesta setmana.</p>');
+  } else {
+    title = longDate(sel);
+    body = dayList(sel);
+  }
+  return `<div class="seg" role="group" aria-label="Vista">${[['dia', 'Dia'], ['setmana', 'Setmana'], ['mes', 'Mes']].map(([k, v]) => `<button data-mode="${k}" aria-pressed="${k === calMode}">${v}</button>`).join('')}</div>
+    <div class="calhead"><button class="icon plain" data-move="-1" aria-label="Anterior">${icon('enrere')}</button><strong class="date">${title}</strong><button class="icon plain" data-move="1" aria-label="Següent">${icon('endavant')}</button></div>
+    ${body}${sel === today ? '' : '<div class="stack"><button data-sel="today">Tornar a avui</button></div>'}`;
+}
+function move(n) {
+  const d = toDate(sel);
+  if (calMode === 'mes') {
+    const last = new Date(d.getFullYear(), d.getMonth() + n + 1, 0).getDate();
+    sel = iso(new Date(d.getFullYear(), d.getMonth() + n, Math.min(d.getDate(), last), 12));
+  } else sel = iso(plusDays(d, n * (calMode === 'dia' ? 1 : 7)));
+  render();
+}
+
+/* ---------- Dictat ---------- */
+// Reconeixement de veu del mateix iPhone: gratuït. Si no hi és, queda el micròfon del teclat.
+let rec = null;
+function paintMic() {
+  const b = $('#say [data-act=mic]');
+  if (!b) return;
+  b.classList.toggle('rec', !!rec);
+  b.setAttribute('aria-label', rec ? 'Aturar el dictat' : 'Dictar');
+  $('#say input').placeholder = rec ? 'T’escolto…' : 'Escriu o dicta…';
+}
+function noMic(msg) { toast(msg); $('#say input')?.focus(); }
+function dictate() {
+  if (rec) return rec.finish();
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return noMic('Aquest mòbil no permet dictar aquí. Fes servir el micròfon del teclat.');
+  const r = new SR();
+  let text = '', failed = '', timer, over = false;
+  r.lang = 'ca-ES'; r.interimResults = true; r.continuous = false;
+  // A l'iPhone el final no sempre arriba sol: es tanca després d'un silenci.
+  const wait = (ms) => { clearTimeout(timer); timer = setTimeout(() => r.finish(), ms); };
+  const end = () => {
+    if (over) return;
+    over = true; clearTimeout(timer); rec = null; paintMic();
+    if (failed) return noMic(failed);
+    if (!text.trim()) return toast('No t’he sentit. Torna-ho a provar.');
+    if (dlg.open || !user) return;
+    $('#say').requestSubmit();
+  };
+  r.finish = () => { try { r.stop(); } catch {} clearTimeout(timer); timer = setTimeout(() => { try { r.abort(); } catch {} end(); }, 1200); };
+  r.onresult = (e) => {
+    if (over) return;
+    text = [...e.results].map((x) => x[0].transcript).join(' ').replace(/\s+/g, ' ');
+    const input = $('#say input'); if (input) input.value = text;
+    wait(1800);
+  };
+  r.onerror = (e) => {
+    if (e.error === 'not-allowed') failed = 'Permet el micròfon i el reconeixement de veu, o fes servir el micròfon del teclat.';
+    else if (e.error === 'network') failed = 'El dictat necessita connexió.';
+    else if (!['no-speech', 'aborted'].includes(e.error)) failed = 'El dictat no està disponible aquí. Fes servir el micròfon del teclat.';
+  };
+  r.onend = end;
+  $('#say input').value = '';
+  rec = r;
+  try { r.start(); wait(8000); } catch { failed = 'No s’ha pogut obrir el micròfon. Fes servir el del teclat.'; end(); }
+  paintMic();
+}
 
 function render() {
   if (!user) return;
   const draft = $('#say input')?.value ?? '';
   const of = (k) => items.filter((i) => i.kind === k);
   let body;
-  if (tab === 'avui') {
+  if (tab === 'cal') body = calendar();
+  else if (tab === 'avui') {
     const dated = items.filter((i) => i.kind !== 'rutina' && i.due);
     const soon = dated.filter((i) => daysLeft(i.due) > 0 && daysLeft(i.due) <= 7);
     body = section('Endarrerit', dated.filter((i) => daysLeft(i.due) < 0))
@@ -124,8 +219,9 @@ function render() {
   const note = standalone && 'Notification' in window && Notification.permission === 'default'
     ? '<div class="card"><p>Activa els avisos perquè t’arribin amb l’app tancada.</p><button class="main" data-act="push">Activar avisos</button></div>' : '';
   app.innerHTML = `<div class="top"><div><p class="muted date">${longDate(iso(new Date()))}</p><h1>${TABS[tab]}</h1></div><button class="icon" data-act="settings" aria-label="Ajustos">${icon('ajustos')}</button></div>
-    <form id="say"><input name="q" aria-label="Escriu o dicta una frase" placeholder="Escriu o dicta una frase…" autocomplete="off" enterkeyhint="go" maxlength="300"><button class="main" aria-label="Afegir">${icon('envia')}</button></form>${note}${body}`;
+    <form id="say"><input name="q" aria-label="Escriu o dicta una frase" placeholder="Escriu o dicta…" autocomplete="off" enterkeyhint="go" maxlength="300"><button type="button" class="mic" data-act="mic" aria-label="Dictar">${icon('micro')}</button><button class="main" aria-label="Afegir">${icon('envia')}</button></form>${note}${body}`;
   $('#say input').value = draft;
+  paintMic();
   nav.hidden = false;
   nav.innerHTML = Object.entries(TABS).map(([k, v]) => `<button data-tab="${k}" ${k === tab ? 'aria-current="page"' : ''}>${icon(k)}${v}</button>`).join('');
 }
@@ -225,14 +321,14 @@ async function save(f) {
   ok(await db.from('items').upsert(it));
   if (file && old.photo) await db.storage.from('tiquets').remove([old.photo]);
   dlg.close();
-  tab = { avis: 'avui' }[kind] ?? kind;
+  if (tab === 'cal') sel = it.due ?? sel; else tab = { avis: 'avui' }[kind] ?? kind;
   await load();
   toast('Desat.');
 }
 
-async function toggle(i) {
+async function toggle(i, day) {
   if (i.kind === 'rutina') {
-    const key = { item_id: i.id, day: iso(new Date()) };
+    const key = { item_id: i.id, day };
     ok(doneDays(i.id).includes(key.day) ? await db.from('routine_log').delete().match(key) : await db.from('routine_log').insert(key));
   } else {
     if (!confirm(i.kind === 'deute' ? `${i.person || 'Algú'} ja t’ho ha tornat?` : `Fet: «${i.title}»?`)) return;
@@ -283,7 +379,7 @@ async function exportData() {
 
 /* ---------- Esdeveniments ---------- */
 const actions = {
-  settings, skip: () => { skip = true; login(); }, goin: () => login(false), goup: () => login(true),
+  settings, mic: dictate, skip: () => { skip = true; login(); }, goin: () => login(false), goup: () => login(true),
   confirmed: () => (pending ? run(() => signIn(pending)) : login(false)),
   push: () => run(activate), test: () => run(test), export: () => run(exportData), close: () => dlg.close(),
   delete: () => run(async () => {
@@ -302,11 +398,16 @@ const actions = {
 document.addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
-  const { tab: t, edit: ed, done, act, try: tr } = b.dataset;
+  const { tab: t, edit: ed, done, act, try: tr, sel: s, mode, move: mv, day } = b.dataset;
   if (tr) edit(parse(tr), tr);
+  else if (s) {
+    sel = s === 'today' ? iso(new Date()) : s; render();
+    if (calMode === 'setmana') document.getElementById('d' + sel)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  } else if (mode) { calMode = mode; render(); }
+  else if (mv) move(+mv);
   else if (t) { tab = t; render(); scrollTo(0, 0); }
   else if (ed) edit(items.find((i) => i.id === ed));
-  else if (done) run(() => toggle(items.find((i) => i.id === done)));
+  else if (done) run(() => toggle(items.find((i) => i.id === done), day));
   else if (act) actions[act]();
 });
 document.addEventListener('submit', (e) => {
@@ -315,7 +416,10 @@ document.addEventListener('submit', (e) => {
   if (f.id === 'say') {
     const q = f.q.value.trim();
     if (!q) return;
-    f.q.value = ''; f.q.blur(); edit(parse(q), q);
+    f.q.value = ''; f.q.blur();
+    const it = parse(q);
+    if (tab === 'cal' && !it.due && it.kind !== 'rutina') it.due = sel; // sense data: el dia triat al calendari
+    edit(it, q);
   } else if (f.id === 'edit') run(() => save(f));
   else if (f.id === 'set') run(async () => { ok(await db.from('settings').upsert({ user_id: user.id, morning: f.morning.value })); morning = f.morning.value; toast('Hora desada.'); });
   else if (f.id === 'login') run(async () => {
