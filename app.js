@@ -6,12 +6,31 @@ const KEY = 'sb_publishable_UEgdEFnHkPSgYvZD4-NCjg_AQs7DTXV';
 const FN = URL_ + '/functions/v1/avisos';
 const db = supabase.createClient(URL_, KEY);
 
+// No es pot incrustar en webs alienes.
+if (top !== self) { document.body.textContent = ''; throw new Error('incrustat'); }
+
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const app = $('#app'), nav = $('#nav'), dlg = $('#dlg');
 const TABS = { avui: 'Avui', caduca: 'Caduca', deute: 'Em deuen', rutina: 'Rutines' };
 const KINDS = { avis: 'Recordatori', caduca: 'Caduca', deute: 'Em deuen', rutina: 'Rutina' };
 const DS = ['dg', 'dl', 'dt', 'dc', 'dj', 'dv', 'ds'];
+const PATHS = {
+  avui: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  caduca: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8 3v4M16 3v4"/>',
+  deute: '<circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.5 2.500-6 6-6s6 2.500 6 6M16 5a3.500 3.500 0 0 1 0 6.500M18 14.500c2 .9 3 2.900 3 5.500"/>',
+  rutina: '<path d="M4 11a8 8 0 0 1 14-4l2 2M20 4v5h-5M20 13a8 8 0 0 1-14 4l-2-2M4 20v-5h5"/>',
+  ajustos: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/>',
+  envia: '<path d="M12 19V5M6 11l6-6 6 6"/>', fet: '<path d="M5 12.500l4.500 4.500L19 7.500"/>',
+  flama: '<path d="M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-2 1-3.500 2-4.500 0 2 1 3 2 3 1.500-2 .5-6 2-9.500z"/>',
+  clip: '<path d="M20 11l-8.500 8.500a5 5 0 0 1-7-7L13 4a3.300 3.300 0 0 1 4.700 4.700L9.500 17a1.700 1.700 0 0 1-2.400-2.400L14.500 7"/>',
+  mes: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+  compartir: '<path d="M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2"/>', afegir: '<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8.500v7M8.500 12h7"/>',
+  correu: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M4 7.500l8 6 8-6"/>',
+};
+const icon = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${PATHS[n]}</svg>`;
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
 const euro = (n) => Number(n).toLocaleString('ca-ES', { style: 'currency', currency: 'EUR' });
 let user, tab = 'avui', items = [], log = [], morning = '08:00';
 
@@ -61,20 +80,22 @@ function row(i) {
     const d = doneDays(i.id), n = streak(i.days, d);
     on = d.includes(iso(new Date()));
     sub = (i.days.length === 7 ? 'cada dia' : [1, 2, 3, 4, 5, 6, 0].filter((x) => i.days.includes(x)).map((x) => DS[x]).join(', ')) + ', ' + i.time.slice(0, 5);
-    tag = `<span class="tag" aria-label="ratxa de ${n}">🔥 ${n}</span>`;
+    tag = `<span class="tag" aria-label="ratxa de ${n}">${icon('flama')}${n}</span>`;
   } else if (i.kind === 'deute') {
     const n = -daysLeft(iso(new Date(i.created_at)));
     sub = `${i.title}, ${n ? `fa ${n} ${n === 1 ? 'dia' : 'dies'}` : 'des d’avui'}`;
     tag = i.amount ? `<span class="tag">${euro(i.amount)}</span>` : '';
   } else {
-    sub = longDate(i.due) + (i.kind === 'avis' ? ', ' + i.time.slice(0, 5) : '') + (i.photo ? ' 📎' : '');
+    sub = (i.kind === 'avis' && daysLeft(i.due) === 0 ? 'a les ' + i.time.slice(0, 5) : longDate(i.due) + (i.kind === 'avis' ? ', ' + i.time.slice(0, 5) : '')) + (i.photo ? ', amb foto' : '');
     tag = `<span class="tag ${daysLeft(i.due) <= 1 ? 'warn' : ''}">${when(i)}</span>`;
   }
   const name = i.kind === 'deute' ? i.person || 'Algú' : i.title;
-  return `<div class="item"><button class="open" data-edit="${i.id}">${esc(name)}<small>${esc(sub)}</small></button>${tag}
-    <button class="check ${on ? 'on' : ''}" data-done="${i.id}" aria-label="${on ? 'Desmarcar' : 'Marcar com a fet'}: ${esc(name)}">${on ? '✓' : ''}</button></div>`;
+  return `<div class="item"><button class="check ${on ? 'on' : ''}" data-done="${i.id}" aria-label="${on ? 'Desmarcar' : 'Marcar com a fet'}: ${esc(name)}">${on ? icon('fet') : ''}</button>
+    <button class="open" data-edit="${i.id}">${esc(name)}<small>${esc(sub)}</small></button>${tag}</div>`;
 }
-const section = (title, list) => (list.length ? `<h2>${title}</h2>${list.map(row).join('')}` : '');
+const listOf = (l) => `<div class="list">${l.map(row).join('')}</div>`;
+const section = (title, l) => (l.length ? `<h2>${title}</h2>${listOf(l)}` : '');
+const empty = (title, text, tries) => `<div class="empty"><strong>${title}</strong><p class="muted">${text}</p><div class="try">${tries.map((x) => `<button data-try="${x}">«${x}»</button>`).join('')}</div></div>`;
 
 function render() {
   if (!user) return;
@@ -89,38 +110,61 @@ function render() {
       + section('Rutines d’avui', of('rutina').filter((i) => i.days.includes(new Date().getDay())))
       + section('Propers 7 dies', soon)
       + section('Més endavant', of('avis').filter((i) => daysLeft(i.due) > 7))
-      || '<p class="empty">No tens res pendent. Prova amb «torna la jaqueta divendres».</p>';
+      || empty('Tot al dia', 'Escriu què has de recordar, o toca un exemple:', ['torna la jaqueta divendres', 'trucar al dentista demà a les 5 de la tarda']);
   } else if (tab === 'deute') {
     const l = of('deute');
-    body = l.length ? `<p class="total">${euro(l.reduce((s, i) => s + Number(i.amount || 0), 0))}</p>${l.map(row).join('')}<p class="muted small">L’avís només t’arriba a tu.</p>`
-      : '<p class="empty">Ningú et deu res. Prova amb «la Marta em deu 25 euros del sopar».</p>';
+    body = l.length ? `<p class="total">${euro(l.reduce((s, i) => s + Number(i.amount || 0), 0))}</p>${listOf(l)}<p class="muted small">L’avís només t’arriba a tu.</p>`
+      : empty('Ningú et deu res', 'Apunta-ho aquí. L’avís només t’arriba a tu.', ['la Marta em deu 25 euros del sopar', 'he deixat un llibre a la Laia']);
   } else {
-    body = of(tab).map(row).join('') || `<p class="empty">${tab === 'caduca' ? 'Res per caducar. Prova amb «la garantia de la rentadora caduca d’aquí a 3 anys».' : 'Encara no tens rutines. Prova amb «caminar cada dia a les 7 de la tarda».'}</p>`;
+    const l = of(tab);
+    body = l.length ? `<h2>${tab === 'caduca' ? 'Per ordre de data' : 'Toca el cercle quan la facis'}</h2>${listOf(l)}`
+      : tab === 'caduca' ? empty('Res per caducar', 'Proves gratuïtes, devolucions, garanties o el DNI.', ['prova gratuïta de música de 14 dies', 'la garantia de la rentadora caduca d’aquí a 3 anys'])
+      : empty('Encara no tens rutines', 'Digues què i cada quan.', ['caminar cada dia a les 7 de la tarda', 'regar les plantes cada dilluns i dijous']);
   }
-  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-  const note = !standalone ? '<div class="note">Per rebre avisos a l’iPhone: Compartir, «Afegir a la pantalla d’inici» i obre l’app des d’allà.</div>'
-    : 'Notification' in window && Notification.permission === 'default' ? '<div class="note">Encara no tens els avisos activats.<br><button class="main" data-act="push" style="margin-top:8px">Activar avisos</button></div>' : '';
-  app.innerHTML = `<div class="top"><h1>${TABS[tab]}</h1><button data-act="settings">Ajustos</button></div>
-    <form id="say"><input name="q" aria-label="Escriu o dicta una frase" placeholder="Escriu o dicta una frase…" autocomplete="off" enterkeyhint="go" maxlength="300"><button class="main">Afegir</button></form>${note}${body}`;
+  const note = standalone && 'Notification' in window && Notification.permission === 'default'
+    ? '<div class="card"><p>Activa els avisos perquè t’arribin amb l’app tancada.</p><button class="main" data-act="push">Activar avisos</button></div>' : '';
+  app.innerHTML = `<div class="top"><div><p class="muted date">${longDate(iso(new Date()))}</p><h1>${TABS[tab]}</h1></div><button class="icon" data-act="settings" aria-label="Ajustos">${icon('ajustos')}</button></div>
+    <form id="say"><input name="q" aria-label="Escriu o dicta una frase" placeholder="Escriu o dicta una frase…" autocomplete="off" enterkeyhint="go" maxlength="300"><button class="main" aria-label="Afegir">${icon('envia')}</button></form>${note}${body}`;
   $('#say input').value = draft;
   nav.hidden = false;
-  nav.innerHTML = Object.entries(TABS).map(([k, v]) => `<button data-tab="${k}" ${k === tab ? 'aria-current="page"' : ''}>${v}</button>`).join('');
+  nav.innerHTML = Object.entries(TABS).map(([k, v]) => `<button data-tab="${k}" ${k === tab ? 'aria-current="page"' : ''}>${icon(k)}${v}</button>`).join('');
 }
 
-function login(msg = '') {
+const LOGO = '<img class="logo" src="icon-192.png" alt="">';
+let skip = false, pending = null;
+function install() {
   nav.hidden = true;
-  app.innerHTML = `<h1>Avisos</h1><p class="muted">Entra amb el teu compte. El primer cop, crea’l.</p>
-    <form id="login"><label>Correu<input name="email" type="email" autocomplete="username" required></label>
-    <label>Contrasenya (mínim 10 caràcters)<input name="pass" type="password" autocomplete="current-password" minlength="10" required></label>
-    <div class="row"><button class="main" value="in">Entrar</button><button value="up">Crear compte</button></div></form>${msg ? `<div class="note">${msg}</div>` : ''}`;
+  app.innerHTML = `<div class="intro">${LOGO}<h1>Instal·la Avisos</h1><p class="muted">Tres tocs i ja la tens com qualsevol altra app.</p>
+    <ol class="steps"><li>${icon('compartir')}<span>Toca <b>Compartir</b>. Si no el veus, toca primer els tres punts.</span></li>
+    <li>${icon('afegir')}<span>Tria <b>Afegir a la pantalla d’inici</b> i confirma.</span></li>
+    <li>${LOGO.replace('logo', 'mini')}<span>Tanca Safari i obre <b>Avisos</b> des de la icona nova.</span></li></ol>
+    <div class="stack"><button class="plain" data-act="skip">Continuar sense instal·lar (sense avisos)</button></div></div>`;
 }
+const registered = () => localStorage.getItem('registrat');
+function login(up = !registered()) {
+  nav.hidden = true;
+  app.innerHTML = `<div class="intro">${LOGO}<h1>${up ? 'Crea el teu compte' : 'Hola de nou'}</h1><p class="muted">${up ? 'Només cal fer-ho un cop. Després l’app s’obre directament.' : 'Entra amb el teu correu i contrasenya.'}</p>
+    <form id="login" data-up="${up ? 1 : ''}"><label>Correu<input name="email" type="email" autocomplete="username" autocapitalize="off" required></label>
+    <label>Contrasenya${up ? ' (mínim 10 caràcters)' : ''}<input name="pass" type="password" autocomplete="${up ? 'new' : 'current'}-password" minlength="10" required></label>
+    <div class="stack"><button class="main">${up ? 'Crear compte' : 'Entrar'}</button><button type="button" class="plain" data-act="${up ? 'goin' : 'goup'}">${up ? 'Ja tinc compte' : 'Crear compte'}</button></div></form></div>`;
+}
+function checkMail() {
+  app.innerHTML = `<div class="intro">${LOGO}<h1>Mira el correu</h1><p class="muted">Obre l’enllaç que t’hem enviat i torna aquí. La pàgina que s’obre pot dir que no carrega: és normal, el compte queda confirmat igualment.</p>
+    <div class="stack"><button class="main" data-act="confirmed">Ja l’he obert, entrar</button></div></div>`;
+}
+async function signIn(cred) {
+  const { error } = await db.auth.signInWithPassword(cred);
+  if (error) return toast(/confirm/i.test(error.message) ? 'Encara no està confirmat. Obre l’enllaç del correu.' : 'Correu o contrasenya incorrectes.');
+  localStorage.setItem('registrat', 1); pending = null;
+}
+const welcome = () => (ios && !standalone && !skip ? install() : login());
 
 /* ---------- Formulari ---------- */
 const chips = (name, opts, sel) => `<div class="chips">${opts.map(([v, l]) => `<label><input type="checkbox" name="${name}" value="${v}" ${sel.includes(v) ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>`;
 function edit(i, phrase) {
   const isNew = !i.id;
-  dlg.innerHTML = `<form id="edit"><h1 style="font-size:22px">${isNew ? 'Ho he entès bé?' : 'Editar'}</h1>
-    ${phrase ? `<p class="muted" style="margin:4px 0 0">«${esc(phrase)}»</p>` : ''}
+  dlg.innerHTML = `<form id="edit"><h1>${isNew ? 'Ho he entès bé?' : 'Editar'}</h1>
+    ${phrase ? `<p class="muted">«${esc(phrase)}»</p>` : ''}
     ${phrase && !i.due && i.kind !== 'rutina' ? '<div class="note">No he trobat la data. Posa-la aquí sota.</div>' : ''}
     <label>Tipus<select name="kind">${Object.entries(KINDS).map(([k, v]) => `<option value="${k}" ${k === i.kind ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
     <div class="two" data-for="deute"><label>Qui<input name="person" value="${esc(i.person)}" maxlength="80"></label><label>Euros<input name="amount" inputmode="decimal" value="${i.amount ? String(i.amount).replace('.', ',') : ''}"></label></div>
@@ -215,16 +259,16 @@ async function activate() {
   if (await Notification.requestPermission() !== 'granted') return toast('Permet les notificacions als Ajustos de l’iPhone.');
   await subscribe();
   render();
-  toast('Avisos activats.');
+  await test();
 }
 async function test() {
   const { data: { session } } = await db.auth.getSession();
   const res = await fetch(FN, { method: 'POST', headers: { Authorization: 'Bearer ' + session.access_token } });
   const { sent } = await res.json();
-  toast(sent ? 'Enviat. T’hauria d’arribar ara.' : 'No s’ha pogut enviar. Activa primer els avisos.');
+  toast(sent ? 'Avisos activats. T’acabo d’enviar una prova.' : 'No s’ha pogut enviar. Activa primer els avisos.');
 }
 function settings() {
-  dlg.innerHTML = `<h1 style="font-size:22px">Ajustos</h1><form id="set"><label>Hora del resum del matí<input name="morning" type="time" step="300" value="${morning}" required></label>
+  dlg.innerHTML = `<h1>Ajustos</h1><form id="set"><label>Hora del resum del matí<input name="morning" type="time" step="300" value="${morning}" required></label>
     <div class="stack"><button class="main">Desar l’hora</button><button type="button" data-act="push">Activar avisos</button><button type="button" data-act="test">Enviar un avís de prova</button>
     <button type="button" data-act="export">Exportar les dades</button><button type="button" class="bad" data-act="logout">Tancar sessió</button><button type="button" class="plain" data-act="close">Tancar</button></div></form>`;
   dlg.showModal();
@@ -239,7 +283,9 @@ async function exportData() {
 
 /* ---------- Esdeveniments ---------- */
 const actions = {
-  settings, push: () => run(activate), test: () => run(test), export: () => run(exportData), close: () => dlg.close(),
+  settings, skip: () => { skip = true; login(); }, goin: () => login(false), goup: () => login(true),
+  confirmed: () => (pending ? run(() => signIn(pending)) : login(false)),
+  push: () => run(activate), test: () => run(test), export: () => run(exportData), close: () => dlg.close(),
   delete: () => run(async () => {
     const i = $('#edit').item;
     if (!confirm(`Esborrar «${i.title}»? No es pot desfer.`)) return;
@@ -256,8 +302,9 @@ const actions = {
 document.addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
-  const { tab: t, edit: ed, done, act } = b.dataset;
-  if (t) { tab = t; render(); scrollTo(0, 0); }
+  const { tab: t, edit: ed, done, act, try: tr } = b.dataset;
+  if (tr) edit(parse(tr), tr);
+  else if (t) { tab = t; render(); scrollTo(0, 0); }
   else if (ed) edit(items.find((i) => i.id === ed));
   else if (done) run(() => toggle(items.find((i) => i.id === done)));
   else if (act) actions[act]();
@@ -273,14 +320,11 @@ document.addEventListener('submit', (e) => {
   else if (f.id === 'set') run(async () => { ok(await db.from('settings').upsert({ user_id: user.id, morning: f.morning.value })); morning = f.morning.value; toast('Hora desada.'); });
   else if (f.id === 'login') run(async () => {
     const cred = { email: f.email.value.trim(), password: f.pass.value };
-    if (e.submitter?.value === 'up') {
-      const { data, error } = await db.auth.signUp(cred);
-      if (error) return toast(/database/i.test(error.message) ? 'Aquesta app ja té propietari.' : error.message);
-      if (!data.session) login('T’hem enviat un correu. Obre l’enllaç per confirmar el compte (la pàgina que surt pot donar error, és normal), torna aquí i toca Entrar.');
-    } else {
-      const { error } = await db.auth.signInWithPassword(cred);
-      if (error) toast(/confirm/i.test(error.message) ? 'Primer confirma el compte des del correu.' : 'Correu o contrasenya incorrectes.');
-    }
+    if (!f.dataset.up) return signIn(cred);
+    const { data, error } = await db.auth.signUp(cred);
+    if (error) return toast(/database/i.test(error.message) ? 'Aquesta app ja té propietari.' : /rate/i.test(error.message) ? 'Massa intents. Torna-ho a provar d’aquí a una hora.' : error.message);
+    localStorage.setItem('registrat', 1);
+    if (!data.session) { pending = cred; checkMail(); }
   });
 });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && user && !dlg.open) run(load); });
@@ -289,7 +333,7 @@ navigator.serviceWorker?.register('sw.js');
 db.auth.onAuthStateChange((_e, session) => {
   const was = user?.id;
   user = session?.user;
-  if (!user) return login();
+  if (!user) return pending || welcome();
   if (was === user.id) return;
   // Fora del callback: supabase-js es bloqueja si s'hi fan consultes a dins.
   setTimeout(() => run(async () => {
